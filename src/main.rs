@@ -1,19 +1,74 @@
-use axum::{extract::{Path, Query}, routing::get, Router};
-use std::collections::HashMap;
+use axum::{extract::{Path, Query}, http::StatusCode, routing::get, Router, Json};
+use std::error::Error;
+use serde::{Deserialize, Serialize};
+use rusqlite::Connection;
+
+#[derive(Debug, Serialize, Clone)]
+struct Item {
+    id: u32,
+    name: String,
+    price: u32,
+}
+
+#[derive(Serialize)]
+struct CreateItem {
+    name: String,
+    price: u64,
+}
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn Error>> {
+    let conn = Connection::open("db.db3")?;
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS items (
+                id    INTEGER PRIMARY KEY,
+                name  TEXT NOT NULL,
+                rap   INTEGER NOT NULL
+        ) STRICT",
+        (),
+    )?;
+    conn.execute(
+        "INSERT INTO items (name, rap)
+        SELECT 'dummyItem', 1
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM items
+            WHERE name = 'dummyItem'
+        );",
+            (),
+    )?;
     let app = Router::new()
         .route("/", get(root))
-        .route("/health", get(health));
+        .route("/v1/items", get(list_items))
+        .route("/v1/items/{id}", get(list_item));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
+    Ok(())
 }
 
 async fn root() -> &'static str {
-    "OakTools API\nhttps://oaktools.github.io"
+    "OakTools API\nProudly coded in Rust\nhttps://oaktools.github.io"
 }
 
-async fn health() -> &'static str {
-    "yeah bro im up"
+#[axum::debug_handler]
+async fn list_items() -> Result<Json<Vec<Item>>, StatusCode> {
+    let conn = Connection::open("db.db3")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut items_stmt = conn
+        .prepare("SELECT * FROM items")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let items_iter = items_stmt.query_map([], |row| Ok(Item {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        price: row.get(2)?,
+    }))
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let items = items_iter
+        .collect::<Result<Vec<Item>, rusqlite::Error>>()
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(items))
+}
+
+async fn list_item(Path(id): Path<u32>) {
+
 }
