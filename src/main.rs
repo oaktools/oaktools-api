@@ -56,19 +56,19 @@ async fn root() -> &'static str {
     "OakTools API\nProudly coded in Rust\nhttps://oaktools.github.io"
 }
 
-async fn list_items() -> Result<Json<Vec<Item>>, StatusCode> {
+async fn list_items() -> Result<Json<Vec<ListedItem>>, StatusCode> {
     let conn = Connection::open("db.db3")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut items_stmt = conn
         .prepare("SELECT * FROM items")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let items_iter = items_stmt.query_map([], |row| Ok(Item {
+    let items_iter = items_stmt.query_map([], |row| Ok(ListedItem {
         id: row.get(0)?,
         name: row.get(1)?,
     }))
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let items = items_iter
-        .collect::<Result<Vec<Item>, rusqlite::Error>>()
+        .collect::<Result<Vec<ListedItem>, rusqlite::Error>>()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(items))
 }
