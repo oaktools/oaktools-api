@@ -4,6 +4,12 @@ use serde::{Deserialize, Serialize};
 use rusqlite::Connection;
 
 #[derive(Debug, Serialize, Clone)]
+struct ListedItem {
+    id: u32,
+    name: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
 struct Item {
     id: u32,
     name: String,
@@ -40,7 +46,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let app = Router::new()
         .route("/", get(root))
         .route("/v1/items", get(list_items))
-        .route("/v1/items/{id}", get(list_item));
+        .route("/v1/items/{id}", get(list_item).post());
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
     Ok(())
@@ -50,7 +56,6 @@ async fn root() -> &'static str {
     "OakTools API\nProudly coded in Rust\nhttps://oaktools.github.io"
 }
 
-#[axum::debug_handler]
 async fn list_items() -> Result<Json<Vec<Item>>, StatusCode> {
     let conn = Connection::open("db.db3")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -60,7 +65,6 @@ async fn list_items() -> Result<Json<Vec<Item>>, StatusCode> {
     let items_iter = items_stmt.query_map([], |row| Ok(Item {
         id: row.get(0)?,
         name: row.get(1)?,
-        price: row.get(2)?,
     }))
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let items = items_iter
@@ -69,6 +73,19 @@ async fn list_items() -> Result<Json<Vec<Item>>, StatusCode> {
     Ok(Json(items))
 }
 
-async fn list_item(Path(id): Path<u32>) {
-
+async fn list_item(Path(id): Path<u32>) -> Result<Json<Item>, StatusCode> {
+    let conn = Connection::open("db.db3")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut item = conn
+        .query_row("SELECT * FROM items WHERE id = ?1",
+                    (id,),
+                    |row| {
+                        Ok(Item {
+                            id: row.get(0)?,
+                            name: row.get(1)?,
+                            price: row.get(2)?,
+                        })
+                    })
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(item))
 }
