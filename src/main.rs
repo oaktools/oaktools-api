@@ -22,6 +22,12 @@ struct CreateItem {
     price: i64,
 }
 
+#[derive(Deserialize)]
+struct UpdateItem {
+    name: Option<String>,
+    price: Option<i64>,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let conn = Connection::open("db.db3")?;
@@ -49,8 +55,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     )?;
     let app = Router::new()
         .route("/", get(root))
-        .route("/v1/items", get(list_items).post(create_item).patch(upd_item))
-        .route("/v1/items/{id}", get(list_item));
+        .route("/v1/items", get(list_items).post(create_item))
+        .route("/v1/items/{id}", get(list_item).patch(upd_item).delete(del_item));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
     Ok(())
@@ -119,6 +125,34 @@ async fn create_item(Json(payload): Json<CreateItem>) -> Result<StatusCode, Stat
     Ok(StatusCode::CREATED)
 }
 
-async fn upd_item(Json(payload): Json<CreateItem>) -> Result<StatusCode, StatusCode> {
+async fn upd_item(Path(id): Path<u32>, Json(payload): Json<UpdateItem>) -> Result<StatusCode, StatusCode> {
+    if payload.name.is_none() && payload.price.is_none() {
+        StatusCode::BAD_REQUEST;
+    }
+    let conn = Connection::open("db.db3")
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    let updated_item = UpdateItem {
+        name: payload.name,
+        price: payload.price,
+    };
+    conn
+        .execute(
+            "UPDATE items
+            SET name = COALESCE(?1, name),
+                rap = COALESCE(?2, rap)
+            WHERE id = ?3",
+            params![updated_item.name, updated_item.price, id]
+        )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    Ok(StatusCode::CREATED)
+}
+
+async fn del_item() -> Result<StatusCode, StatusCode> {
     Ok(StatusCode::NOT_IMPLEMENTED)
 }
