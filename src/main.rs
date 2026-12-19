@@ -1,7 +1,7 @@
 use axum::{extract::{Path, Query}, http::StatusCode, routing::get, Router, Json};
 use std::error::Error;
 use serde::{Deserialize, Serialize};
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
 #[derive(Debug, Serialize, Clone)]
 struct ListedItem {
@@ -13,13 +13,13 @@ struct ListedItem {
 struct Item {
     id: u32,
     name: String,
-    price: u32,
+    price: i64,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Deserialize)]
 struct CreateItem {
     name: String,
-    price: u64,
+    price: i64,
 }
 
 #[tokio::main]
@@ -43,10 +43,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
         );",
             (),
     )?;
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS name ON items(name);",
+        (),
+    )?;
     let app = Router::new()
         .route("/", get(root))
-        .route("/v1/items", get(list_items))
-        .route("/v1/items/{id}", get(list_item).post());
+        .route("/v1/items", get(list_items).post(create_item).patch(upd_item))
+        .route("/v1/items/{id}", get(list_item));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
     Ok(())
@@ -88,4 +92,33 @@ async fn list_item(Path(id): Path<u32>) -> Result<Json<Item>, StatusCode> {
                     })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(item))
+}
+
+async fn create_item(Json(payload): Json<CreateItem>) -> Result<StatusCode, StatusCode> {
+    let conn = Connection::open("db.db3")
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    let item = CreateItem {
+        name: payload.name,
+        price: payload.price,
+    };
+    let create_item_stmt = conn
+        .execute(
+            "INSERT INTO items (name, rap)
+            VALUES (?1, ?2)
+            ON CONFLICT(name) DO NOTHING",
+            params![item.name, item.price],
+    )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    println!("Created item\nName: {}\nPrice: {}", item.name, item.price);
+    Ok(StatusCode::CREATED)
+}
+
+async fn upd_item(Json(payload): Json<CreateItem>) -> Result<StatusCode, StatusCode> {
+    Ok(StatusCode::NOT_IMPLEMENTED)
 }
