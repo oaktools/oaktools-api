@@ -1,4 +1,4 @@
-use axum::{extract::Path, http::StatusCode, routing::get, Router, Json};
+use axum::{extract::{Path, Request}, middleware::{self, Next}, response::{Response, IntoResponse}, http::StatusCode, routing::{get, post, patch}, Router, Json};
 use std::error::Error;
 use serde::{Deserialize, Serialize};
 use rusqlite::{Connection, params};
@@ -51,10 +51,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
         "CREATE UNIQUE INDEX IF NOT EXISTS name ON items(name);",
         (),
     )?;
+    let prot_app = Router::new()
+        .route("/v1/items", post(create_item))
+        .route("/v1/items/{id}", patch(upd_item).delete(del_item))
+        .route_layer(middleware::from_fn(auth));
     let app = Router::new()
         .route("/", get(root))
-        .route("/v1/items", get(list_items).post(create_item))
-        .route("/v1/items/{id}", get(list_item).patch(upd_item).delete(del_item));
+        .route("/v1/items", get(list_items))
+        .route("/v1/items/{id}", get(list_item))
+        .merge(prot_app);
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
     axum::serve(listener, app).await.unwrap();
     Ok(())
@@ -211,4 +216,18 @@ async fn del_item(Path(id): Path<u32>) -> Result<StatusCode, StatusCode> {
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn auth(request: Request, next: Next) -> Response {
+    let api_key = std::env::var("API_KEY")
+        .expect("API key not found!");
+    let Some(header) = request.headers().get("Authorization") else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let header = header.to_str();
+    if header.unwrap() == api_key {
+        next.run(request).await
+    } else {
+        StatusCode::UNAUTHORIZED.into_response()
+    }
 }
