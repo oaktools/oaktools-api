@@ -31,7 +31,7 @@ struct UpdateItem {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     if std::path::Path::new(".env").exists() {
-        dotenvy::dotenv().ok();
+        dotenvy::dotenv().ok(); 
     }
     let conn = Connection::open("db.db3")?;
     conn.execute(
