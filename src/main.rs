@@ -60,7 +60,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         .route("/v1/items", get(list_items))
         .route("/v1/items/{id}", get(list_item))
         .merge(prot_app);
-    let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
+    let listener = tokio::net::TcpListener::bind("0.0.0.0:17517").await.unwrap();
     axum::serve(listener, app).await.unwrap();
     Ok(())
 }
