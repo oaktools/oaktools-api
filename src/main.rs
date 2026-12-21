@@ -13,7 +13,7 @@ struct ListedItem {
 struct Item {
     id: u32,
     name: String,
-    price: i64,
+    rap: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,14 +40,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         (),
     )?;
     conn.execute(
-        "INSERT INTO items (name, rap)
-        SELECT 'dummyItem', 1
-        WHERE NOT EXISTS (
-            SELECT 1
-            FROM items
-            WHERE name = 'dummyItem'
-        );",
-            (),
+        "CREATE TABLE IF NOT EXISTS prices (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id INTEGER NOT NULL,
+                price   INTEGER NOT NULL
+        ) STRICT",
+        (),
     )?;
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS name ON items(name);",
@@ -93,7 +91,7 @@ async fn list_item(Path(id): Path<u32>) -> Result<Json<Item>, StatusCode> {
                         Ok(Item {
                             id: row.get(0)?,
                             name: row.get(1)?,
-                            price: row.get(2)?,
+                            rap: row.get(2)?,
                         })
                     })
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -110,13 +108,25 @@ async fn create_item(Json(payload): Json<CreateItem>) -> Result<StatusCode, Stat
         name: payload.name,
         price: payload.price,
     };
-    let create_item_stmt = conn
-        .execute(
+    let created_item_id: Option<i64> = conn
+        .query_row(
             "INSERT INTO items (name, rap)
             VALUES (?1, ?2)
-            ON CONFLICT(name) DO NOTHING",
+            ON CONFLICT(name) DO NOTHING
+            RETURNING id",
             params![item.name, item.price],
-    )
+            |row| row.get(0),
+        )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    let create_price_stmt = conn
+        .execute(
+            "INSERT INTO prices (item_id, price)
+            VALUES (?1, ?2)",
+            params![created_item_id, item.price],
+        )
         .map_err(|err| {
             eprintln!("Internal server error: {err:?}");
             StatusCode::INTERNAL_SERVER_ERROR
@@ -140,11 +150,42 @@ async fn upd_item(Path(id): Path<u32>, Json(payload): Json<UpdateItem>) -> Resul
     };
     conn
         .execute(
+            "INSERT INTO PRICES (item_id, price)
+            VALUES (?1, ?2)",
+            params![id, updated_item.price],
+        )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    conn
+        .execute(
             "UPDATE items
-            SET name = COALESCE(?1, name),
-                rap = COALESCE(?2, rap)
-            WHERE id = ?3",
-            params![updated_item.name, updated_item.price, id]
+            SET name = COALESCE(?1, name)
+            WHERE id = ?2",
+            params![updated_item.name, id]
+        )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    let rap: Option<f64> = conn
+        .query_row(
+            "SELECT AVG(price) FROM prices WHERE item_id = ?1",
+            params![id],
+            |row| row.get::<_, Option<f64>>(0),
+        )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
+        .map(|value| value.ceil());
+    conn
+        .execute(
+            "UPDATE items
+            SET rap = ?1
+            WHERE id = ?2",
+            params![rap, id],
         )
         .map_err(|err| {
             eprintln!("Internal server error: {err:?}");
@@ -153,6 +194,21 @@ async fn upd_item(Path(id): Path<u32>, Json(payload): Json<UpdateItem>) -> Resul
     Ok(StatusCode::CREATED)
 }
 
-async fn del_item() -> Result<StatusCode, StatusCode> {
-    Ok(StatusCode::NOT_IMPLEMENTED)
+async fn del_item(Path(id): Path<u32>) -> Result<StatusCode, StatusCode> {
+    let conn = Connection::open("db.db3")
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    let mut del_stmt = conn
+        .execute(
+            "DELETE FROM items
+            WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    Ok(StatusCode::NO_CONTENT)
 }
