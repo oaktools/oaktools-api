@@ -215,6 +215,16 @@ async fn del_item(Path(id): Path<u32>) -> Result<StatusCode, StatusCode> {
             eprintln!("Internal server error: {err:?}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
+    conn
+        .execute(
+            "DELETE FROM prices
+            WHERE item_id = ?1",
+            params![id],
+        )
+        .map_err(|err| {
+            eprintln!("Internal server error: {err:?}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
