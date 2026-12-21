@@ -1,4 +1,4 @@
-use axum::{extract::{Path, Query}, http::StatusCode, routing::get, Router, Json};
+use axum::{extract::Path, http::StatusCode, routing::get, Router, Json};
 use std::error::Error;
 use serde::{Deserialize, Serialize};
 use rusqlite::{Connection, params};
@@ -84,7 +84,7 @@ async fn list_items() -> Result<Json<Vec<ListedItem>>, StatusCode> {
 async fn list_item(Path(id): Path<u32>) -> Result<Json<Item>, StatusCode> {
     let conn = Connection::open("db.db3")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut item = conn
+    let item = conn
         .query_row("SELECT * FROM items WHERE id = ?1",
                     (id,),
                     |row| {
@@ -121,7 +121,7 @@ async fn create_item(Json(payload): Json<CreateItem>) -> Result<StatusCode, Stat
             eprintln!("Internal server error: {err:?}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    let create_price_stmt = conn
+    conn
         .execute(
             "INSERT INTO prices (item_id, price)
             VALUES (?1, ?2)",
@@ -137,7 +137,7 @@ async fn create_item(Json(payload): Json<CreateItem>) -> Result<StatusCode, Stat
 
 async fn upd_item(Path(id): Path<u32>, Json(payload): Json<UpdateItem>) -> Result<StatusCode, StatusCode> {
     if payload.name.is_none() && payload.price.is_none() {
-        StatusCode::BAD_REQUEST;
+        return Err(StatusCode::BAD_REQUEST);
     }
     let conn = Connection::open("db.db3")
         .map_err(|err| {
@@ -200,7 +200,7 @@ async fn del_item(Path(id): Path<u32>) -> Result<StatusCode, StatusCode> {
             eprintln!("Internal server error: {err:?}");
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
-    let mut del_stmt = conn
+    conn
         .execute(
             "DELETE FROM items
             WHERE id = ?1",
